@@ -23,6 +23,14 @@ button{font-family:inherit;cursor:pointer}
 </style>
 </head>
 <body>
+<style>
+.shop{display:none;position:relative;margin-bottom:10px;border-radius:18px;overflow:hidden}
+.shop img{display:block;width:100%;height:160px;object-fit:cover}
+.shop .add{width:100%;padding:22px;border:2px dashed var(--line);border-radius:18px;background:var(--card);color:var(--mute);font-family:inherit;font-weight:800;font-size:15px}
+.shop .chg{position:absolute;left:8px;bottom:8px;border:0;border-radius:10px;padding:6px 10px;background:rgba(0,0,0,.55);color:#fff;font-size:16px}
+.worker .shop .chg,.worker .shop .add{display:none}
+</style>
+<div class="shop" id="shopBox"><button type="button" class="add" id="shopAdd">📷 اضغط لإضافة صورة المحل</button><img id="shopImg" alt=""><button type="button" class="chg" id="shopChg" aria-label="تغيير الصورة">📷</button><input type="file" id="shopFile" accept="image/*" hidden></div>
 <div class="bank own" id="bakBanner"><span id="bbTxt"></span><button id="bbGo">نسخ الآن</button><button id="bbX" aria-label="لاحقاً">✕</button></div>
 
 <style>
@@ -632,7 +640,7 @@ function render(){
   $('sQty').textContent=parts.join(' + ');
   const o=owed();
   $('btnDebt').innerHTML='🧾 الديون (آجل)'+(o?'<small>'+fmt(o)+' د.ع</small>':'');
-  renderList();renderExtras(c);renderAcc(c);renderCash();renderFeed();
+  renderList();renderExtras(c);renderAcc(c);renderCash();renderFeed();renderShop();
 }
 function breakEven(c){
   const rem=c.daily-c.eff;
@@ -1347,7 +1355,9 @@ async function flush(){
 }
 const MH={Prefer:'resolution=merge-duplicates,return=minimal'};
 async function pushCat(){
-  const c=S.cloud;if(!(c.dm||c.ds.length))return;
+  const c=S.cloud;
+  if(c.bn){await api('catalog?on_conflict=id',{method:'POST',h:MH,body:[{id:'_banner',name:'_banner',sell:0,img:S.banner}]});c.bn=false;save()}
+  if(!(c.dm||c.ds.length))return;
   if(c.dm){
     const rows=S.products.map((p,i)=>({id:p.id,name:p.name,sell:p.sell,cat:p.cat||null,unit:p.unit||null,low:typeof p.low==='number'?p.low:null,sort:i,bar:p.bar||null,img:p.img||null}));
     try{await api('catalog?on_conflict=id',{method:'POST',h:MH,body:rows})}
@@ -1422,8 +1432,10 @@ function replay(list){
 async function pullCat(){
   const rows=await api('catalog?select=*&order=sort.asc');
   if(!rows)return;
+  const bn=rows.find(r=>r.id==='_banner');
+  if(bn&&bn.img&&!S.cloud.bn&&bn.img!==S.banner){S.banner=bn.img;save()}
   if(ROLE==='worker'){
-    S.products=rows.map(r=>{
+    S.products=rows.filter(r=>r.id!=='_banner').map(r=>{
       const p={id:r.id,name:r.name,sell:+r.sell,cost:0,unit:r.unit||'pc'};
       if(r.cat)p.cat=r.cat;if(r.bar)p.bar=r.bar;if(r.img)p.img=r.img;
       if(r.stock!==null&&r.stock!==undefined)p.stock=+r.stock;
@@ -1441,7 +1453,7 @@ async function pullWorker(){
   const have=new Set(rows.map(r=>r.id));
   replay(rows.concat(outbox.filter(o=>!have.has(o.id))));
 }
-const sigOf=()=>JSON.stringify([(S.cash||{})[S.date],(S.ledger[S.date]||[]).length,S.qty,S.rets.length,S.waste.length,S.disc.length,S.debts.length,S.products.map(p=>[p.id,p.name,p.sell,p.stock,p.low,p.cat,p.img?p.img.length:0])]);
+const sigOf=()=>JSON.stringify([(S.banner||'').length,(S.cash||{})[S.date],(S.ledger[S.date]||[]).length,S.qty,S.rets.length,S.waste.length,S.disc.length,S.debts.length,S.products.map(p=>[p.id,p.name,p.sell,p.stock,p.low,p.cat,p.img?p.img.length:0])]);
 async function ownerBoot(){
   try{(await api('profiles?select=id,email')).forEach(x=>profs[x.id]=x.email||'')}catch(e){}
   const rows=await api('kv?key=eq.state&select=value');
@@ -1511,6 +1523,22 @@ if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(
 if(sess)startCloud();else showLogin();
 
 
+
+
+/* ---------- صورة المحل ---------- */
+function renderShop(){
+  const has=!!S.banner,own=ROLE!=='worker'&&!S.worker;
+  $('shopBox').style.display=has||own?'block':'none';
+  $('shopImg').style.display=has?'':'none';if(has&&$('shopImg').getAttribute('src')!==S.banner)$('shopImg').src=S.banner;
+  $('shopAdd').style.display=has?'none':'';$('shopChg').style.display=has?'':'none';
+}
+$('shopAdd').onclick=$('shopChg').onclick=()=>$('shopFile').click();
+$('shopFile').addEventListener('change',e=>{
+  const f=e.target.files[0];e.target.value='';if(!f)return;
+  const im=new Image(),u=URL.createObjectURL(f);
+  im.onload=()=>{const k=Math.min(1,900/Math.max(im.width,im.height)),cv=document.createElement('canvas');cv.width=Math.round(im.width*k);cv.height=Math.round(im.height*k);cv.getContext('2d').drawImage(im,0,0,cv.width,cv.height);URL.revokeObjectURL(u);S.banner=cv.toDataURL('image/jpeg',.7);S.cloud.bn=true;save();render();kick();toast('✓ انحفظت صورة المحل')};
+  im.onerror=()=>toast('تعذر قراءة الصورة',true);im.src=u;
+});
 
 /* ---------- المبلغ الفعلي ---------- */
 function setCash(key,amt,ts,by){
