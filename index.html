@@ -81,11 +81,16 @@ button{font-family:inherit;cursor:pointer}
   <div class="ar"><span>تكلفة المنتجات</span><b id="aCost">0</b></div>
   <div class="ar"><span>الربح الكلي</span><b id="aProfit">0</b></div>
   <div class="ar" id="aWasteRow"><span>خسارة التلف</span><b id="aWaste">0</b></div>
-  <div class="ar"><span>المصاريف اليومية <button type="button" id="expBtn">＋ مصروف</button></span><b id="aExp">0</b></div>
+  <div class="ar"><span id="aFixLbl">المصاريف الثابتة</span><b id="aFix">0</b></div>
+  <div class="ar"><span>مصاريف أخرى <button type="button" id="expBtn">＋ مصروف</button></span><b id="aExp">0</b></div>
   <div class="ar net"><span>صافي الربح</span><b id="aNet">0</b></div>
+  <div class="ar"><span>المبلغ الفعلي <button type="button" id="cashBtn">✎ إدخال</button></span><b id="aCash">—</b></div>
+  <div class="ar" id="aDiffRow" style="display:none"><span id="aDiffLbl">الفرق</span><b id="aDiff"></b></div>
+  <div class="hint" id="aCashNote" style="margin:0"></div>
 </section>
 <section class="feed own" id="feed"></section>
 <button class="btn wkdebt" id="wkDebt">🧾 تسجيل دين</button>
+<button class="btn sec wkdebt" id="wkCash">💵 المبلغ الفعلي</button>
 <section class="hero own">
   <div class="lbl">صافي الربح المتبقي بعد المصاريف اليومية</div>
   <div class="net" id="net">0<small>د.ع</small></div>
@@ -210,6 +215,7 @@ button{font-family:inherit;cursor:pointer}
     <button class="btn own" id="btnRep">📋 تقرير نهاية اليوم</button>
     <button class="btn sec own" id="btnStock">📦 المخزن<small>إنتاج وجرد ومنتجات</small></button>
     <button class="btn sec own" id="btnSum">📊 ملخص أسبوعي وشهري</button>
+    <button class="btn sec own" id="btnMonth">📅 التقرير الشهري</button>
     <button class="btn sec own" id="btnDebt">🧾 الديون (آجل)</button>
     <button class="btn sec own" id="btnLedger">🔒 السجل السري</button>
     <button class="btn sec own" id="btnBak">💾 نسخة احتياطية</button>
@@ -431,6 +437,18 @@ button{font-family:inherit;cursor:pointer}
   <div id="fdCodeRow" style="display:none"><input id="fdCode" type="password" inputmode="numeric" placeholder="الرمز السري" autocomplete="off"><button class="btn" id="fdOk" style="width:100%;margin-top:6px">فتح الأرشيف</button></div>
   <div class="acts"><button class="btn ghost" id="fdClose">إغلاق</button></div>
 </div></div>
+<div class="modal" id="mCash"><div class="sheet">
+  <h3>💵 المبلغ الفعلي</h3>
+  <div class="hint">عد الفلوس الموجودة بالصندوق من بيع اليوم واكتبها.</div>
+  <input id="caAmt" type="number" inputmode="numeric" placeholder="المبلغ (د.ع)">
+  <div class="acts"><button class="btn ghost" id="caClose">إلغاء</button><button class="btn" id="caOk">حفظ</button></div>
+</div></div>
+<div class="modal" id="mMonth"><div class="sheet">
+  <h3>📅 التقرير الشهري</h3>
+  <select id="moSel"></select>
+  <div class="scroll" id="moBody" style="max-height:52vh;margin-top:10px"></div>
+  <div class="acts"><button class="btn ghost" id="moClose">إغلاق</button><button class="btn" id="moCopy">نسخ التقرير</button></div>
+</div></div>
 <div class="modal" id="mExp"><div class="sheet">
   <h3>مصاريف اليوم</h3>
   <label>على شنو؟</label><input id="exName" autocomplete="off" placeholder="مثال: غاز">
@@ -459,6 +477,8 @@ button{font-family:inherit;cursor:pointer}
   <textarea class="rep" id="bakTxt" style="height:24vh;margin-top:10px;direction:ltr" placeholder="النص يظهر هنا"></textarea>
   <div class="acts"><button class="btn sec" id="exDays">📊 جدول الأيام (Excel)</button><button class="btn sec" id="exDet">📋 تفاصيل المبيعات</button></div>
   <div class="hint">يتنسخ النص، الصقه بـ Excel أو Google Sheets.</div>
+  <label>نسخ السحابة التلقائية</label>
+  <div style="display:flex;gap:8px"><select id="cbSel" style="flex:1"></select><button type="button" class="btn sec" id="cbGet">جيبها</button></div>
   <label>الرمز السري (للاسترجاع فقط)</label><input id="bakCode" type="password" inputmode="numeric" autocomplete="off">
   <div class="ok" id="bakOk"></div>
   <div class="acts"><button class="btn ghost" id="bakClose">إغلاق</button><button class="btn sec" id="bakRestore">استرجاع</button><button class="btn" id="bakMake">تجهيز ونسخ</button></div>
@@ -521,8 +541,8 @@ function calc(){
   for(const c of S.col||[]){sales+=c.sales;cost+=c.cost}
   let disc=0;for(const d of S.disc||[])disc+=d.amt;sales-=disc;
   let waste=0;for(const w of S.waste||[])waste+=w.cost;
-  const daily=(S.exp||[]).reduce((a,e)=>a+e.amt,0),profit=sales-cost;
-  return{sales,cost,profit,pcs,kg,daily,waste,disc,eff:profit-waste,net:profit-daily-waste};
+  const fixed=S.monthly/(S.days||30),extra=(S.exp||[]).reduce((a,e)=>a+e.amt,0),daily=fixed+extra,profit=sales-cost;
+  return{sales,cost,profit,pcs,kg,daily,fixed,extra,waste,disc,eff:profit-waste,net:profit-daily-waste};
 }
 const owed=()=>(S.debts||[]).filter(d=>!d.paid).reduce((a,d)=>a+d.sales,0);
 function reportText(date){
@@ -533,7 +553,7 @@ function reportText(date){
   const rets=S.rets||[],ws=S.waste||[];let ev='';
   if(rets.length)ev+='\n↩ مسترجع (رجع للمخزون):\n'+rets.map(r=>hhmm(r.ts)+' '+r.name+' × '+fmtq(r.q)+' = '+fmt(r.amt)+' د.ع'+(r.note?' — '+r.note:'')).join('\n');
   if(ws.length)ev+='\n🗑 تالف (ما رجع للمخزون):\n'+ws.map(w=>hhmm(w.ts)+' '+w.name+' × '+fmtq(w.q)+' (خسارة '+fmt(w.cost)+' د.ع)'+(w.note?' — '+w.note:'')).join('\n');
-  let t='📋 تقرير مبيعات يوم '+dstr(date)+'\n━━━━━━━━━━\n'+(lines.length?lines.join('\n'):'لا توجد مبيعات')+(ev?'\n━━━━━━━━━━'+ev:'')+'\n━━━━━━━━━━\nالكمية: '+parts.join(' + ')+'\nإجمالي المبيعات: '+fmt(c.sales)+' د.ع'+(c.disc>0?' (بعد خصم '+fmt(c.disc)+')':'')+'\nتكلفة البضاعة: '+fmt(c.cost)+' د.ع\nربح المنتجات: '+fmt(c.profit)+' د.ع\nالمصاريف اليومية: '+fmt(c.daily)+' د.ع'+(S.exp||[]).map(e=>'\n  - '+e.name+': '+fmt(e.amt)).join('')+(c.waste>0?'\nخسارة التلف: '+fmt(c.waste)+' د.ع':'')+'\nصافي الربح: '+sgn(c.net)+' د.ع';
+  let t='📋 تقرير مبيعات يوم '+dstr(date)+'\n━━━━━━━━━━\n'+(lines.length?lines.join('\n'):'لا توجد مبيعات')+(ev?'\n━━━━━━━━━━'+ev:'')+'\n━━━━━━━━━━\nالكمية: '+parts.join(' + ')+'\nإجمالي المبيعات: '+fmt(c.sales)+' د.ع'+(c.disc>0?' (بعد خصم '+fmt(c.disc)+')':'')+'\nتكلفة البضاعة: '+fmt(c.cost)+' د.ع\nربح المنتجات: '+fmt(c.profit)+' د.ع\nالمصاريف الثابتة: '+fmt(c.fixed)+' د.ع\nمصاريف أخرى: '+fmt(c.extra)+' د.ع'+(S.exp||[]).map(e=>'\n  - '+e.name+': '+fmt(e.amt)).join('')+(c.waste>0?'\nخسارة التلف: '+fmt(c.waste)+' د.ع':'')+'\nصافي الربح: '+sgn(c.net)+' د.ع';
   if(owed()>0)t+='\nديون غير مسددة: '+fmt(owed())+' د.ع';
   const tr=S.products.filter(tracked);
   if(tr.length){
@@ -558,7 +578,7 @@ function saveHist(){
 function checkDay(){
   if(S.date===today())return false;
   if(Object.keys(S.qty).length||(S.col||[]).length||(S.rets||[]).length||(S.waste||[]).length||(S.disc||[]).length||(S.exp||[]).length)saveHist();
-  S.date=today();S.exp=[];S.qty={};S.col=[];S.rets=[];S.waste=[];S.disc=[];save();return true;
+  if((S.exp||[]).length){(S.expLog||(S.expLog={}))[S.date]=S.exp}S.date=today();S.exp=[];S.qty={};S.col=[];S.rets=[];S.waste=[];S.disc=[];save();return true;
 }
 if(!S.life||typeof S.life.sales!=='number'){
   let s=0,c=0,first=null;
@@ -612,7 +632,7 @@ function render(){
   $('sQty').textContent=parts.join(' + ');
   const o=owed();
   $('btnDebt').innerHTML='🧾 الديون (آجل)'+(o?'<small>'+fmt(o)+' د.ع</small>':'');
-  renderList();renderExtras(c);renderAcc(c);renderFeed();
+  renderList();renderExtras(c);renderAcc(c);renderCash();renderFeed();
 }
 function breakEven(c){
   const rem=c.daily-c.eff;
@@ -1077,7 +1097,7 @@ $('lgDelDay').onclick=()=>{
 $('btnBak').onclick=()=>{
   $('bakTxt').value='';$('bakOk').textContent='';$('bakCode').value='';
   $('bakInfo').textContent=S.lastBak?'آخر نسخة احتياطية: '+dstr(S.lastBak):'ما سويت نسخة احتياطية بعد.';
-  openM('mBak');
+  openM('mBak');listBackups();
 };
 $('bakClose').onclick=()=>closeM('mBak');
 $('bakMake').onclick=async()=>{
@@ -1372,6 +1392,8 @@ function applyEv(ev){
     if(!d){d={id:did,name:ev.cust||'زبون',date:key,items:{},sales:net,cost:0,paid:false};S.debts.push(d)}
     d.items[p.id]=r2((d.items[p.id]||0)+ev.q);d.cost+=ev.q*p.cost;
     (S.ledger[key]||(S.ledger[key]=[])).push([ev.ts,p.id,p.name,ev.q,ev.q*p.sell,ev.q*p.cost,'b',note+' · '+(ev.cust||'زبون')]);
+  }else if(ev.kind==='u'){
+    setCash(key,+ev.amt,ev.ts,who(ev.uid));
   }else if(ev.kind==='x'){
     if(cur)S.disc.push({ts:ev.ts,amt:ev.amt});
     led('','خصم سلة',0,ev.amt,0,'x');
@@ -1419,7 +1441,7 @@ async function pullWorker(){
   const have=new Set(rows.map(r=>r.id));
   replay(rows.concat(outbox.filter(o=>!have.has(o.id))));
 }
-const sigOf=()=>JSON.stringify([(S.ledger[S.date]||[]).length,S.qty,S.rets.length,S.waste.length,S.disc.length,S.debts.length,S.products.map(p=>[p.id,p.name,p.sell,p.stock,p.low,p.cat,p.img?p.img.length:0])]);
+const sigOf=()=>JSON.stringify([(S.cash||{})[S.date],(S.ledger[S.date]||[]).length,S.qty,S.rets.length,S.waste.length,S.disc.length,S.debts.length,S.products.map(p=>[p.id,p.name,p.sell,p.stock,p.low,p.cat,p.img?p.img.length:0])]);
 async function ownerBoot(){
   try{(await api('profiles?select=id,email')).forEach(x=>profs[x.id]=x.email||'')}catch(e){}
   const rows=await api('kv?key=eq.state&select=value');
@@ -1441,7 +1463,7 @@ async function tick(){
   const before=sigOf();
   try{
     await flush();
-    if(ROLE==='owner'){if(!booted)await ownerBoot();await pushCat();await pullEvents();await pullCat()}
+    if(ROLE==='owner'){if(!booted)await ownerBoot();await pushCat();await pullEvents();await pullCat();await autoBak()}
     else{await pullCat();await pullWorker()}
     online=true;
     if(sigOf()!==before){save();render()}
@@ -1489,12 +1511,120 @@ if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(
 if(sess)startCloud();else showLogin();
 
 
+
+/* ---------- المبلغ الفعلي ---------- */
+function setCash(key,amt,ts,by){
+  const C=S.cash||(S.cash={});if(!C[key]||ts>=C[key].ts)C[key]={amt,ts,by};
+}
+/* مجاميع يوم من سجل الحركات (لحد وقت معين إذا انطلب) */
+function daySums(k,upto){
+  let sales=0,cost=0,waste=0;const items={};
+  const it=(n,q,pr)=>{const x=items[n]||(items[n]={q:0,pr:0});x.q=r2(x.q+q);x.pr+=pr};
+  for(const e of S.ledger[k]||[]){
+    if(upto&&e[0]>upto)continue;
+    const q=e[3]||0,amt=e[4]||0,c=e[5]||0;
+    if(e[6]==='s'||e[6]==='d'){sales+=amt;cost+=c;if(e[6]==='s')it(e[2],q,amt-c)}
+    else if(e[6]==='r'){sales-=amt;cost-=c;it(e[2],-q,-(amt-c))}
+    else if(e[6]==='x')sales-=amt;
+    else if(e[6]==='w'){
+      waste+=c;const p=S.products.find(x=>x.id===e[1]);
+      const f=p&&p.sell&&q?Math.min(1,amt/(q*p.sell)):0;sales-=amt;cost-=c*f;if(f)it(e[2],-q*f,-(amt-c*f));
+    }
+  }
+  return{sales,cost,waste,items};
+}
+function renderCash(){
+  const x=(S.cash||{})[S.date];
+  $('aCash').textContent=x?fmt(x.amt)+' د.ع':'—';
+  $('aDiffRow').style.display=x?'':'none';$('aCashNote').textContent='';
+  if(!x)return;
+  const base=daySums(S.date,x.ts).sales,d=Math.round(x.amt-base);
+  $('aDiffLbl').textContent=d<0?'الفرق (نقص)':d>0?'الفرق (زيادة)':'الفرق';
+  $('aDiff').textContent=d===0?'مطابق ✓':fmt(Math.abs(d))+' د.ع';
+  $('aDiff').style.color='var(--'+(d<0?'neg':'pos')+')';
+  $('aCashNote').textContent=(x.by?'عدّها '+x.by+' · ':'')+hhmm(x.ts)+' · المبيعات لحد وقت العد: '+fmt(base)+' د.ع';
+}
+const openCash=()=>{checkDay();$('caAmt').value='';openM('mCash')};
+$('cashBtn').onclick=openCash;$('wkCash').onclick=openCash;
+$('caClose').onclick=()=>closeM('mCash');
+$('caOk').onclick=()=>{
+  const v=$('caAmt').value,amt=+v;if(v===''||!(amt>=0)){toast('اكتب المبلغ',true);return}
+  checkDay();
+  if(ROLE!=='worker')setCash(S.date,amt,Date.now(),'');
+  emit('u',null,0,amt,0,'');save();closeM('mCash');render();
+  toast(ROLE==='worker'?'✓ انرسل للمالك':'✓ انحفظ');
+};
+
+/* ---------- التقرير الشهري ---------- */
+const moOf=k=>k.split('-').slice(0,2).join('-');
+let moText='';
+function renderMonth(){
+  const m=$('moSel').value,days=Object.keys(S.ledger||{}).filter(k=>moOf(k)===m);
+  let sales=0,cost=0,waste=0,exp=0,active=0;const items={};
+  for(const k of days){
+    const d=daySums(k);if((S.ledger[k]||[]).length)active++;sales+=d.sales;cost+=d.cost;waste+=d.waste;
+    for(const n in d.items){const x=items[n]||(items[n]={q:0,pr:0});x.q=r2(x.q+d.items[n].q);x.pr+=d.items[n].pr}
+  }
+  const logs=Object.assign({},S.expLog||{});logs[S.date]=S.exp||[];
+  for(const k in logs)if(moOf(k)===m)for(const e of logs[k])exp+=e.amt;
+  const [Y,M]=m.split('-').map(Number),T=S.date.split('-').map(Number),cur=Y===T[0]&&M===T[1];
+  const all=Object.keys(S.ledger||{}).concat(S.date).sort((a,b)=>pdate(a)-pdate(b))[0].split('-').map(Number);
+  const from=(all[0]===Y&&all[1]===M)?all[2]:1,to=cur?T[2]:new Date(Y,M,0).getDate();
+  const fixed=(!cur&&from===1)?S.monthly:Math.min(S.monthly,S.monthly/(S.days||30)*(to-from+1));
+  const profit=sales-cost,net=profit-waste-exp-fixed;
+  const top=Object.entries(items).filter(e=>e[1].q>0).sort((a,b)=>b[1].q-a[1].q).slice(0,5);
+  const rows=[['المبلغ الكلي',fmt(sales)],['تكلفة المنتجات',fmt(cost)],['الربح الكلي',fmt(profit)],['خسارة التلف',fmt(waste)],['المصاريف الثابتة',fmt(fixed)],['مصاريف أخرى',fmt(exp)],['صافي الربح',sgn(net)]];
+  $('moBody').innerHTML=rows.map(r=>'<div class="fl"><span>'+r[0]+'</span><span>'+r[1]+'</span></div>').join('')
+    +'<div class="hint" style="margin-top:8px">أيام بيها بيع: '+active+'</div><div style="font-weight:800;margin-top:8px">الأكثر مبيعاً</div>'
+    +(top.length?top.map(e=>'<div class="fl"><span>'+esc(e[0])+' × '+fmtq(e[1].q)+'</span><span>ربح '+fmt(e[1].pr)+'</span></div>').join(''):'<div class="empty">ماكو مبيعات</div>');
+  moText='📅 تقرير شهر '+m+'\n'+rows.map(r=>r[0]+': '+r[1]+' د.ع').join('\n')+(top.length?'\nالأكثر مبيعاً:\n'+top.map(e=>'- '+e[0]+' × '+fmtq(e[1].q)).join('\n'):'');
+}
+$('btnMonth').onclick=()=>{
+  checkDay();
+  const ms=new Set(Object.keys(S.ledger||{}).map(moOf));ms.add(moOf(S.date));
+  const num=k=>{const a=k.split('-');return +a[0]*12+ +a[1]};
+  $('moSel').innerHTML=[...ms].sort((a,b)=>num(b)-num(a)).map(k=>'<option value="'+k+'">'+k.split('-').reverse().join(' / ')+'</option>').join('');
+  renderMonth();openM('mMonth');
+};
+$('moSel').onchange=renderMonth;
+$('moClose').onclick=()=>closeM('mMonth');
+$('moCopy').onclick=async()=>{try{await navigator.clipboard.writeText(moText);toast('تم النسخ ✓')}catch(e){toast('ما اشتغل النسخ',true)}};
+
+/* ---------- نسخة سحابية يومية (آخر 14 يوم) ---------- */
+const dayStr=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+async function autoBak(){
+  const t=dayStr(new Date());let last='';try{last=localStorage.getItem('sweets-autobak')||''}catch(e){}
+  if(!booted||last===t)return;
+  try{
+    await api('kv?on_conflict=key',{method:'POST',h:MH,body:[{key:'bak-'+t,value:S}]});
+    try{localStorage.setItem('sweets-autobak',t)}catch(e){}
+    const old=new Date();old.setDate(old.getDate()-14);
+    await api('kv?key=lt.bak-'+dayStr(old)+'&key=like.bak-*',{method:'DELETE'});
+  }catch(e){console.warn('autobak',e&&e.message)}
+}
+async function listBackups(){
+  const sel=$('cbSel');sel.innerHTML='<option value="">جاري التحميل…</option>';
+  try{
+    const rows=(await api('kv?select=key&key=like.bak-*&order=key.desc'))||[];
+    sel.innerHTML=rows.length?rows.map(r=>'<option value="'+esc(r.key)+'">'+esc(r.key.slice(4))+'</option>').join(''):'<option value="">ماكو نسخ بعد</option>';
+  }catch(e){sel.innerHTML='<option value="">تعذر الاتصال</option>'}
+}
+$('cbGet').onclick=async()=>{
+  const k=$('cbSel').value;if(!k)return;
+  try{
+    const rows=await api('kv?key=eq.'+encodeURIComponent(k)+'&select=value');
+    if(!rows||!rows.length)throw 0;
+    $('bakTxt').value=JSON.stringify(rows[0].value);$('bakOk').textContent='انجابت ✓ اكتب الرمز واضغط استرجاع';
+  }catch(e){$('bakOk').textContent='ما كدرت أجيب النسخة'}
+};
+
 /* ---------- حسابات اليوم والمصاريف وحركات اليوم ---------- */
 function renderAcc(c){
   $('aSales').textContent=fmt(c.sales)+' د.ع';$('aCost').textContent=fmt(c.cost)+' د.ع';
   $('aProfit').textContent=fmt(c.profit)+' د.ع';$('aWaste').textContent=fmt(c.waste)+' د.ع';
   $('aWasteRow').style.display=c.waste>0?'':'none';
-  $('aExp').textContent=fmt(c.daily)+' د.ع';
+  $('aExp').textContent=fmt(c.extra)+' د.ع';$('aFix').textContent=fmt(c.fixed)+' د.ع';
+  $('aFixLbl').textContent='المصاريف الثابتة ('+fmt(S.monthly)+' ÷ '+S.days+')';
   $('aNet').textContent=sgn(c.net)+' د.ع';$('aNet').style.color='var(--'+(c.net>=0?'pos':'neg')+')';
 }
 function feedLine(e){
@@ -1529,7 +1659,6 @@ $('exAdd').onclick=()=>{
 };
 $('exList').addEventListener('click',e=>{const b=e.target.closest('[data-ex]');if(!b)return;S.exp=S.exp.filter(x=>x.id!==b.dataset.ex);save();render();renderExp()});
 $('wkDebt').onclick=()=>$('dbNew').onclick();
-['sMonthly','sDays'].forEach(id=>{const el=$(id);el.style.display='none';const l=el.previousElementSibling;if(l&&l.tagName==='LABEL')l.style.display='none'});
 
 /* ---------- تغيّر اليوم تلقائياً ---------- */
 setInterval(()=>{if(checkDay())render()},30000);
