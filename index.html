@@ -30,6 +30,18 @@ button{font-family:inherit;cursor:pointer}
 .shop .chg{position:absolute;left:8px;bottom:8px;border:0;border-radius:10px;padding:6px 10px;background:rgba(0,0,0,.55);color:#fff;font-size:16px}
 .worker .shop .chg,.worker .shop .add{display:none}
 </style>
+<style>
+@media (min-width:800px){
+  body{max-width:none}
+  body .tiles{grid-template-columns:repeat(auto-fill,minmax(145px,1fr));gap:10px}
+  body .tile{min-height:100px}body .tile b{font-size:15px}body .tile span{font-size:14px}
+  body .tile img.pi{height:80px}
+  .shop img{height:150px}
+  .acc{display:grid;grid-template-columns:1fr 1fr;column-gap:28px;align-content:start}
+  .acc .hd,.acc #aCashNote{grid-column:1/-1}
+  .acc .ar.net b{font-size:24px}
+}
+</style>
 <div class="shop" id="shopBox"><button type="button" class="add" id="shopAdd">📷 اضغط لإضافة صورة المحل</button><img id="shopImg" alt=""><button type="button" class="chg" id="shopChg" aria-label="تغيير الصورة">📷</button><input type="file" id="shopFile" accept="image/*" hidden></div>
 <div class="bank own" id="bakBanner"><span id="bbTxt"></span><button id="bbGo">نسخ الآن</button><button id="bbX" aria-label="لاحقاً">✕</button></div>
 
