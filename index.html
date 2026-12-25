@@ -43,6 +43,7 @@ button{font-family:inherit;cursor:pointer}
   .acc .ar.net b{font-size:24px}
 }
 </style>
+<button type="button" class="btn" id="btnOrders" style="display:none;width:100%;margin-bottom:10px">🛒 طلبات الزباين</button>
 <div class="shop" id="shopBox"><button type="button" class="add" id="shopAdd">📷 اضغط لإضافة صورة المحل</button><img id="shopImg" alt=""><button type="button" class="chg" id="shopChg" aria-label="تغيير الصورة">📷</button><button type="button" class="chg del" id="shopDel" aria-label="حذف الصورة">🗑️</button><input type="file" id="shopFile" accept="image/*" hidden></div>
 <div class="bank own" id="bakBanner"><span id="bbTxt"></span><button id="bbGo">نسخ الآن</button><button id="bbX" aria-label="لاحقاً">✕</button></div>
 
@@ -397,10 +398,20 @@ button{font-family:inherit;cursor:pointer}
   <label>عدد أيام الشهر</label><input id="sDays" type="number" inputmode="numeric">
   
   <label>اسم المحل (للإيصال)</label><input id="sShop" autocomplete="off">
+  <label>أجرة التوصيل للزباين (د.ع)</label><input id="sFee" type="number" inputmode="numeric">
+  <button type="button" class="btn sec" id="sLink" style="width:100%">🔗 نسخ رابط صفحة الزباين</button>
   <div class="acts" style="margin-top:12px"><button class="btn sec" id="sNote">📝 ملاحظات التجربة</button><button class="btn sec" id="sWorker">🔒 وضع العامل</button></div>
   <div class="hint">وضع العامل يخفي الأرباح والتكلفة والتقارير والمخزن، ويبقى البيع فقط. للرجوع تحتاج الرمز السري.</div>
   <div class="hint" id="acct" style="margin-top:8px"></div><button class="btn ghost" id="sLogout" style="width:100%;margin-top:6px">🚪 تسجيل الخروج</button>
   <div class="acts"><button class="btn ghost" id="sCancel">إلغاء</button><button class="btn" id="sSave">حفظ</button></div>
+</div></div>
+
+<!-- طلبات الزباين -->
+<div class="modal" id="mOrd"><div class="sheet">
+  <h3>🛒 طلبات الزباين</h3>
+  <div class="hint">«تم» ما يسجل البيع بالحسابات، سجله من شاشة البيع.</div>
+  <div id="ordList"></div>
+  <div class="acts"><button class="btn ghost" id="ordClose">إغلاق</button></div>
 </div></div>
 
 <!-- باركود جديد -->
@@ -905,11 +916,11 @@ $('stSave').onclick=()=>{
 };
 
 /* ---------- الإعدادات ---------- */
-$('btnSet').onclick=()=>{$('sMonthly').value=S.monthly;$('sDays').value=S.days;$('sShop').value=S.shop||'';openM('mSet')};
+$('btnSet').onclick=()=>{$('sMonthly').value=S.monthly;$('sDays').value=S.days;$('sShop').value=S.shop||'';$('sFee').value=S.fee||'';openM('mSet')};
 $('sCancel').onclick=()=>closeM('mSet');
 $('sSave').onclick=()=>{
   const m=+$('sMonthly').value,d=+$('sDays').value;
-  if(m>=0&&d>0){S.monthly=m;S.days=d;S.shop=$('sShop').value.trim();save();closeM('mSet');render()}
+  if(m>=0&&d>0){S.monthly=m;S.days=d;S.shop=$('sShop').value.trim();const fee=Math.max(0,+$('sFee').value||0);if(fee!==(S.fee||0)){S.fee=fee;S.cloud.fee=true}save();closeM('mSet');render()}
 };
 let armed=0;
 $('btnReset').onclick=()=>{
@@ -1370,6 +1381,7 @@ const MH={Prefer:'resolution=merge-duplicates,return=minimal'};
 async function pushCat(){
   const c=S.cloud;
   if(c.bn){await api('catalog?on_conflict=id',{method:'POST',h:MH,body:[{id:'_banner',name:'_banner',sell:0,img:S.banner}]});c.bn=false;save()}
+  if(c.fee){await api('kv?on_conflict=key',{method:'POST',h:MH,body:[{key:'shopcfg',value:{fee:S.fee||0}}]});c.fee=false;save()}
   if(!(c.dm||c.ds.length))return;
   if(c.dm){
     const rows=S.products.map((p,i)=>({id:p.id,name:p.name,sell:p.sell,cat:p.cat||null,unit:p.unit||null,low:typeof p.low==='number'?p.low:null,sort:i,bar:p.bar||null,img:p.img||null}));
@@ -1467,6 +1479,53 @@ async function pullCat(){
     }
   }
 }
+/* طلبات الزباين: كل النصوص جاية من ناس غرباء، لذلك تنعرض بـ textContent فقط */
+let orders=[],ordAt=0,ordSeen=null;
+const ownerView=()=>ROLE==='owner'&&!S.worker;
+function ordButton(){
+  const b=$('btnOrders');b.style.display=ownerView()&&sess&&ordSeen?'block':'none';
+  const n=orders.filter(o=>o.status==='new').length;b.textContent=n?'🛒 طلبات جديدة ('+n+')':'🛒 طلبات الزباين';b.classList.toggle('sec',!n);
+}
+async function pullOrders(force){
+  if(!force&&Date.now()-ordAt<30000){ordButton();return}
+  ordAt=Date.now();
+  try{
+    const rows=(await api('orders?select=*&order=created.desc&limit=30'))||[];
+    if(ordSeen&&rows.some(o=>o.status==='new'&&!ordSeen.has(o.id))){toast('🛒 وصل طلب جديد');beep();if(navigator.vibrate)navigator.vibrate(400)}
+    orders=rows;ordSeen=new Set(rows.map(o=>o.id));
+    if($('mOrd').classList.contains('show'))drawOrders();
+  }catch(e){}
+  ordButton();
+}
+function beep(){try{const a=new AudioContext(),o=a.createOscillator();o.frequency.value=880;o.connect(a.destination);o.start();o.stop(a.currentTime+.4)}catch(e){}}
+function drawOrders(){
+  const L=$('ordList');L.textContent='';
+  const el=(t,x,st)=>{const e=document.createElement(t);if(x!==undefined)e.textContent=x;if(st)e.style.cssText=st;return e};
+  if(!orders.length)L.append(el('p','ماكو طلبات'));
+  for(const o of orders.slice().sort((a,b)=>(b.status==='new')-(a.status==='new'))){
+    const d=el('div',undefined,'border:1px solid var(--line);border-radius:14px;padding:10px;margin:8px 0;'+(o.status==='new'?'':'opacity:.55'));
+    d.append(el('b','#'+o.id+' · '+o.name+(o.status==='done'?' · تم ✓':o.status==='cancel'?' · ملغي':'')),el('div',new Date(o.created).toLocaleString('ar-IQ',{dateStyle:'short',timeStyle:'short'}),'color:var(--mute);font-size:13px'));
+    const a=el('a','📞 '+o.phone,'display:block;margin:4px 0;font-weight:800');a.href='tel:'+String(o.phone).replace(/[^0-9+]/g,'');
+    d.append(a,el('div','📍 '+o.addr));
+    for(const i of o.items||[])d.append(el('div','• '+i.name+' × '+i.q+(i.unit==='kg'?' كغم':'')+' = '+fmt(i.amt)));
+    if(o.note)d.append(el('div','📝 '+o.note));
+    d.append(el('b','المجموع: '+fmt(+o.total+ +o.fee)+' د.ع'+(+o.fee?' (ويه التوصيل '+fmt(o.fee)+')':''),'display:block;margin-top:4px'));
+    if(o.status==='new'){
+      const r=el('div');r.className='acts';
+      for(const [txt,st,cls] of [['✕ إلغاء','cancel','btn ghost'],['✓ تم','done','btn']]){
+        const b=el('button',txt);b.className=cls;b.onclick=async()=>{
+          if(st==='cancel'&&!confirm('تلغي الطلب؟'))return;b.disabled=true;
+          try{await api('orders?id=eq.'+o.id,{method:'PATCH',h:{Prefer:'return=minimal'},body:{status:st}});o.status=st;drawOrders();ordButton()}catch(e){b.disabled=false;toast('ما انحفظ، تأكد من النت',true)}
+        };r.append(b);
+      }
+      d.append(r);
+    }
+    L.append(d);
+  }
+}
+$('btnOrders').onclick=()=>{drawOrders();openM('mOrd');pullOrders(true)};
+$('ordClose').onclick=()=>closeM('mOrd');
+$('sLink').onclick=()=>{const u=new URL('order.html',location.href).href;navigator.clipboard.writeText(u).then(()=>toast('✓ انتسخ الرابط'),()=>prompt('انسخ الرابط',u))};
 async function pullWorker(){
   const rows=(await api('events?select=*&order=created.asc&limit=3000'))||[];
   const have=new Set(rows.map(r=>r.id));
@@ -1494,7 +1553,7 @@ async function tick(){
   const before=sigOf();
   try{
     await flush();
-    if(ROLE==='owner'){if(!booted)await ownerBoot();await pushCat();await pullEvents();await pullCat();await autoBak()}
+    if(ROLE==='owner'){if(!booted)await ownerBoot();await pushCat();await pullEvents();await pullCat();await autoBak();await pullOrders()}
     else{await pullCat();await pullWorker()}
     online=true;
     if(sigOf()!==before){save();render()}
