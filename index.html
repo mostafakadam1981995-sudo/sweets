@@ -28,6 +28,7 @@ button{font-family:inherit;cursor:pointer}
 .shop img{display:block;width:100%;height:auto;max-height:70vh;object-fit:contain}
 .shop .add{width:100%;padding:22px;border:2px dashed var(--line);border-radius:18px;background:var(--card);color:var(--mute);font-family:inherit;font-weight:800;font-size:15px}
 .shop .chg{position:absolute;left:8px;bottom:8px;border:0;border-radius:10px;padding:6px 10px;background:rgba(0,0,0,.55);color:#fff;font-size:16px}
+.shop .chg.del{left:auto;right:8px}
 .worker .shop .chg,.worker .shop .add{display:none}
 </style>
 <style>
@@ -42,7 +43,7 @@ button{font-family:inherit;cursor:pointer}
   .acc .ar.net b{font-size:24px}
 }
 </style>
-<div class="shop" id="shopBox"><button type="button" class="add" id="shopAdd">📷 اضغط لإضافة صورة المحل</button><img id="shopImg" alt=""><button type="button" class="chg" id="shopChg" aria-label="تغيير الصورة">📷</button><input type="file" id="shopFile" accept="image/*" hidden></div>
+<div class="shop" id="shopBox"><button type="button" class="add" id="shopAdd">📷 اضغط لإضافة صورة المحل</button><img id="shopImg" alt=""><button type="button" class="chg" id="shopChg" aria-label="تغيير الصورة">📷</button><button type="button" class="chg del" id="shopDel" aria-label="حذف الصورة">🗑️</button><input type="file" id="shopFile" accept="image/*" hidden></div>
 <div class="bank own" id="bakBanner"><span id="bbTxt"></span><button id="bbGo">نسخ الآن</button><button id="bbX" aria-label="لاحقاً">✕</button></div>
 
 <style>
@@ -1441,15 +1442,21 @@ function replay(list){
   }
   S.qty=qty;S.rets=rets;S.waste=waste;S.disc=disc;S.col=[];
 }
+/* الصور ثقيلة: تنزل عند فتح التطبيق وكل 10 دقائق، والباقي كل 6 ثواني بدون صور */
+let imgAt=0;
 async function pullCat(){
-  const rows=await api('catalog?select=*&order=sort.asc');
+  const full=Date.now()-imgAt>600000;
+  const rows=await api('catalog?select='+(full?'*':'id,name,sell,cat,unit,low,sort,bar,stock')+'&order=sort.asc');
   if(!rows)return;
+  if(full)imgAt=Date.now();
   const bn=rows.find(r=>r.id==='_banner');
-  if(bn&&bn.img&&!S.cloud.bn&&bn.img!==S.banner){S.banner=bn.img;save()}
+  if(bn&&!S.cloud.bn&&'img' in bn&&(bn.img||'')!==(S.banner||'')){S.banner=bn.img||'';save()}
   if(ROLE==='worker'){
+    const old={};(S.products||[]).forEach(p=>old[p.id]=p);
+    if(!full&&rows.some(r=>r.id!=='_banner'&&!old[r.id]))imgAt=0;
     S.products=rows.filter(r=>r.id!=='_banner').map(r=>{
       const p={id:r.id,name:r.name,sell:+r.sell,cost:0,unit:r.unit||'pc'};
-      if(r.cat)p.cat=r.cat;if(r.bar)p.bar=r.bar;if(r.img)p.img=r.img;
+      if(r.cat)p.cat=r.cat;if(r.bar)p.bar=r.bar;const img=full?r.img:(old[r.id]&&old[r.id].img);if(img)p.img=img;
       if(r.stock!==null&&r.stock!==undefined)p.stock=+r.stock;
       if(r.low!==null&&r.low!==undefined)p.low=+r.low;return p;
     });
@@ -1542,13 +1549,14 @@ function renderShop(){
   const has=!!S.banner,own=ROLE!=='worker'&&!S.worker;
   $('shopBox').style.display=has||own?'block':'none';
   $('shopImg').style.display=has?'':'none';if(has&&$('shopImg').getAttribute('src')!==S.banner)$('shopImg').src=S.banner;
-  $('shopAdd').style.display=has?'none':'';$('shopChg').style.display=has?'':'none';
+  $('shopAdd').style.display=has?'none':'';$('shopChg').style.display=has?'':'none';$('shopDel').style.display=has?'':'none';
 }
 $('shopAdd').onclick=$('shopChg').onclick=()=>$('shopFile').click();
+$('shopDel').onclick=()=>{if(!confirm('تحذف صورة المحل؟'))return;S.banner='';S.cloud.bn=true;$('shopImg').removeAttribute('src');save();render();kick();toast('انحذفت الصورة ✓')};
 $('shopFile').addEventListener('change',e=>{
   const f=e.target.files[0];e.target.value='';if(!f)return;
   const im=new Image(),u=URL.createObjectURL(f);
-  im.onload=()=>{const k=Math.min(1,1600/Math.max(im.width,im.height)),cv=document.createElement('canvas');cv.width=Math.round(im.width*k);cv.height=Math.round(im.height*k);cv.getContext('2d').drawImage(im,0,0,cv.width,cv.height);URL.revokeObjectURL(u);S.banner=cv.toDataURL('image/jpeg',.8);S.cloud.bn=true;save();render();kick();toast('✓ انحفظت صورة المحل')};
+  im.onload=()=>{const k=Math.min(1,2400/Math.max(im.width,im.height)),cv=document.createElement('canvas');cv.width=Math.round(im.width*k);cv.height=Math.round(im.height*k);cv.getContext('2d').drawImage(im,0,0,cv.width,cv.height);URL.revokeObjectURL(u);S.banner=cv.toDataURL('image/jpeg',.9);S.cloud.bn=true;save();render();kick();toast('✓ انحفظت صورة المحل')};
   im.onerror=()=>toast('تعذر قراءة الصورة',true);im.src=u;
 });
 
